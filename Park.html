@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1" />
+<meta name="theme-color" content="#0B0E14" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="ParkPal" />
+<title>ParkPal · 找车助手</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+<style>
+  :root {
+    --bg: #0B0E14;
+    --bg-2: #11151F;
+    --surface: #181D2A;
+    --surface-2: #222839;
+    --border: #2A3142;
+    --text: #F2F4F8;
+    --text-dim: #8892A8;
+    --text-mute: #5A6378;
+    --accent: #FFB347;       /* warm amber - your car */
+    --accent-deep: #FF7F3F;
+    --ok: #4ADE80;
+    --warn: #F59E0B;
+    --bad: #EF4444;
+    --info: #60A5FA;
+    --shadow-card: 0 12px 32px -8px rgba(0,0,0,0.6), 0 2px 8px rgba(0,0,0,0.3);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Noto Sans SC", "Bricolage Grotesque", -apple-system, system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.45;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* ===== Layout ===== */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 480px;
+    margin: 0 auto;
+    position: relative;
+    background:
+      radial-gradient(ellipse at top, rgba(255,179,71,0.06), transparent 60%),
+      var(--bg);
+  }
+
+  /* ===== Top status bar ===== */
+  .topbar {
+    padding: env(safe-area-inset-top, 12px) 20px 14px;
+    padding-top: calc(env(safe-area-inset-top, 12px) + 14px);
+    background: linear-gradient(180deg, rgba(11,14,20,0.95), rgba(11,14,20,0.85));
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    z-index: 100;
+  }
+  .topbar-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .brand {
+    font-family: "Bricolage Grotesque", sans-serif;
+    font-weight: 800;
+    font-size: 22px;
+    letter-spacing: -0.02em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    display: grid; place-items: center;
+    box-shadow: 0 4px 14px rgba(255,127,63,0.4);
+  }
+  .brand-mark svg { width: 16px; height: 16px; color: #0B0E14; }
+
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-dim);
+    font-family: "JetBrains Mono", monospace;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-mute);
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  .status-badge.state-idle    .status-dot { background: var(--text-mute); }
+  .status-badge.state-driving .status-dot { background: var(--warn); animation: pulse 1.2s infinite; color: var(--warn); }
+  .status-badge.state-parked  .status-dot { background: var(--ok); color: var(--ok); }
+  .status-badge.state-search  .status-dot { background: var(--accent); animation: pulse 0.9s infinite; color: var(--accent); }
+
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 currentColor; }
+    70% { box-shadow: 0 0 0 8px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  .headline {
+    margin-top: 14px;
+    font-family: "Bricolage Grotesque", sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .subhead {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--text-dim);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .speed-readout {
+    font-family: "JetBrains Mono", monospace;
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  /* ===== Map ===== */
+  #map-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: #0F1320;
+  }
+  #map {
+    position: absolute; inset: 0;
+    background: #0F1320;
+  }
+  /* Dark theme for Leaflet */
+  .leaflet-tile { filter: brightness(0.6) invert(1) contrast(0.9) hue-rotate(180deg) saturate(0.4) brightness(0.85); }
+  .leaflet-container { background: #0F1320; outline: none; font-family: inherit; }
+  .leaflet-control-attribution { display: none; }
+  .leaflet-control-zoom { display: none; }
+
+  .car-marker {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    border-radius: 14px;
+    display: grid; place-items: center;
+    box-shadow: 0 8px 24px rgba(255,127,63,0.5), 0 0 0 4px rgba(11,14,20,0.8);
+    transform: translate(-50%, -50%);
+    position: relative;
+  }
+  .car-marker::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 18px;
+    border: 2px solid var(--accent);
+    opacity: 0.4;
+    animation: ringPulse 2s infinite;
+  }
+  @keyframes ringPulse {
+    0% { transform: scale(1); opacity: 0.5; }
+    100% { transform: scale(1.6); opacity: 0; }
+  }
+  .car-marker svg { width: 22px; height: 22px; color: #0B0E14; }
+
+  .me-marker {
+    width: 18px; height: 18px;
+    background: var(--info);
+    border-radius: 50%;
+    border: 3px solid #0B0E14;
+    box-shadow: 0 0 0 2px var(--info), 0 4px 12px rgba(96,165,250,0.5);
+    transform: translate(-50%, -50%);
+  }
+
+  .map-overlay-top {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; gap: 8px; flex-wrap: wrap;
+    pointer-events: none;
+    z-index: 500;
+  }
+  .map-chip {
+    background: rgba(24,29,42,0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text-dim);
+    font-family: "JetBrains Mono", monospace;
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .map-chip strong { color: var(--text); font-weight: 700; }
+  .map-chip.accent strong { color: var(--accent); }
+
+  .recenter-fab {
+    position: absolute; bottom: 14px; right: 14px;
+    width: 44px; height: 44px;
+    background: rgba(24,29,42,0.95);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: grid; place-items: center;
+    color: var(--text);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 500;
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+  .recenter-fab:active { transform: scale(0.92); }
+  .recenter-fab svg { width: 22px; height: 22px; }
+
+  /* ===== Bottom sheet ===== */
+  .sheet {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-radius: 24px 24px 0 0;
+    padding: 16px 20px 24px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0));
+    box-shadow: 0 -8px 32px rgba(0,0,0,0.4);
+    z-index: 50;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  .sheet-handle {
+    width: 36px; height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    margin: -4px auto 14px;
+  }
+
+  .sheet-title {
+    font-family: "Bricolage Grotesque", sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0 0 4px;
+    letter-spacing: -0.01em;
+  }
+  .sheet-sub { font-size: 13px; color: var(--text-dim); margin-bottom: 14px; }
+
+  .park-card {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex; gap: 14px;
+    margin-bottom: 14px;
+    position: relative;
+    overflow: hidden;
+  }
+  .park-card::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--accent), var(--accent-deep));
+  }
+  .park-thumb {
+    width: 72px; height: 72px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    flex-shrink: 0;
+    background-size: cover;
+    background-position: center;
+    display: grid; place-items: center;
+    color: var(--text-mute);
+    border: 1px solid var(--border);
+  }
+  .park-thumb svg { width: 26px; height: 26px; }
+  .park-info { flex: 1; min-width: 0; }
+  .park-info-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+  .park-time {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13px;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .park-ago { font-size: 11px; color: var(--text-mute); }
+  .park-addr {
+    font-size: 14px;
+    color: var(--text);
+    line-height: 1.35;
+    margin-bottom: 6px;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .park-distance {
+    font-size: 12px;
+    color: var(--text-dim);
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  /* ===== Buttons ===== */
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: transform 0.1s, background 0.15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn svg { width: 16px; height: 16px; }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    color: #0B0E14;
+    border: none;
+    font-weight: 700;
+  }
+  .btn-ghost { background: transparent; border-color: var(--border); }
+  .btn-danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.3); color: var(--bad); }
+
+  .find-cta {
+    width: 100%;
+    padding: 16px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    color: #0B0E14;
+    font-size: 16px;
+    font-weight: 700;
+    font-family: "Bricolage Grotesque", sans-serif;
+    letter-spacing: -0.01em;
+    border: none;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(255,127,63,0.35);
+    margin-bottom: 10px;
+  }
+  .find-cta:active { transform: scale(0.98); }
+  .find-cta svg { width: 18px; height: 18px; }
+
+  /* ===== Bottom nav ===== */
+  .navbar {
+    display: flex;
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    padding: 6px 8px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0));
+    z-index: 100;
+  }
+  .nav-item {
+    flex: 1;
+    padding: 8px 6px;
+    background: transparent;
+    border: none;
+    color: var(--text-mute);
+    font-family: inherit;
+    font-size: 11px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+  .nav-item svg { width: 22px; height: 22px; }
+  .nav-item.active { color: var(--accent); }
+
+  /* ===== Modals ===== */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .modal-backdrop.show { display: flex; animation: fadeIn 0.2s; }
+  .modal {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-radius: 24px 24px 0 0;
+    width: 100%;
+    max-width: 480px;
+    padding: 20px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0));
+    max-height: 80vh;
+    overflow-y: auto;
+    animation: slideUp 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  .modal-title {
+    font-family: "Bricolage Grotesque", sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin: 4px 0 4px;
+  }
+  .modal-sub { color: var(--text-dim); font-size: 14px; margin-bottom: 18px; }
+  .close-row { display: flex; justify-content: space-between; align-items: center; }
+  .close-btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    width: 32px; height: 32px;
+    border-radius: 10px;
+    display: grid; place-items: center;
+    cursor: pointer;
+  }
+  .close-btn svg { width: 16px; height: 16px; }
+
+  /* History list */
+  .history-list { display: flex; flex-direction: column; gap: 10px; }
+  .history-item {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+    display: flex; gap: 12px;
+    cursor: pointer;
+  }
+  .history-thumb {
+    width: 56px; height: 56px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    background-size: cover;
+    background-position: center;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+    color: var(--text-mute);
+  }
+  .history-info { flex: 1; min-width: 0; }
+  .history-time {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+    color: var(--accent);
+    margin-bottom: 2px;
+  }
+  .history-addr {
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .history-note { font-size: 12px; color: var(--text-dim); margin-top: 3px; }
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-mute);
+  }
+  .empty-state svg { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.4; }
+
+  /* Settings */
+  .setting-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .setting-label { font-size: 14px; }
+  .setting-desc { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .setting-val {
+    font-family: "JetBrains Mono", monospace;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 140px; height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(255,127,63,0.4);
+  }
+
+  .toggle {
+    position: relative;
+    width: 44px; height: 26px;
+    background: var(--surface-2);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.2s;
+    border: 1px solid var(--border);
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 20px; height: 20px;
+    background: var(--text);
+    border-radius: 50%;
+    transition: transform 0.2s;
+  }
+  .toggle.on { background: var(--accent); border-color: var(--accent); }
+  .toggle.on::after { transform: translateX(18px); background: #0B0E14; }
+
+  /* Toast / notification */
+  .toast {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0) + 80px);
+    left: 50%;
+    transform: translateX(-50%) translateY(-200%);
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 14px;
+    padding: 12px 18px;
+    color: var(--text);
+    font-size: 14px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 24px rgba(255,179,71,0.2);
+    z-index: 2000;
+    max-width: 90%;
+    display: flex; align-items: center; gap: 10px;
+    transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast svg { width: 18px; height: 18px; color: var(--accent); flex-shrink: 0; }
+
+  /* Photo modal */
+  .photo-preview {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: var(--bg-2);
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    display: grid; place-items: center;
+    margin-bottom: 14px;
+    background-size: cover;
+    background-position: center;
+    color: var(--text-mute);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .photo-preview svg { width: 40px; height: 40px; }
+  .photo-preview-label { font-size: 13px; margin-top: 6px; }
+  textarea {
+    width: 100%;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 12px;
+    resize: none;
+    outline: none;
+    margin-bottom: 14px;
+  }
+  textarea:focus { border-color: var(--accent); }
+
+  /* Simulator panel */
+  .sim-panel {
+    background: rgba(96,165,250,0.08);
+    border: 1px solid rgba(96,165,250,0.3);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+  .sim-label {
+    font-size: 11px;
+    color: var(--info);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+    margin-bottom: 8px;
+    font-family: "JetBrains Mono", monospace;
+  }
+  .sim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .sim-btn {
+    background: rgba(96,165,250,0.12);
+    border: 1px solid rgba(96,165,250,0.25);
+    color: var(--info);
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .sim-btn:active { transform: scale(0.95); }
+
+  .hidden { display: none !important; }
+
+  /* Permissions screen */
+  .permission-screen {
+    position: absolute; inset: 0;
+    background: var(--bg);
+    z-index: 5000;
+    padding: 40px 24px;
+    display: flex; flex-direction: column; justify-content: center;
+    background:
+      radial-gradient(ellipse at top right, rgba(255,179,71,0.12), transparent 60%),
+      radial-gradient(ellipse at bottom left, rgba(255,127,63,0.08), transparent 60%),
+      var(--bg);
+  }
+  .perm-icon {
+    width: 64px; height: 64px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    display: grid; place-items: center;
+    margin-bottom: 24px;
+    box-shadow: 0 12px 32px rgba(255,127,63,0.4);
+  }
+  .perm-icon svg { width: 30px; height: 30px; color: #0B0E14; }
+  .perm-title {
+    font-family: "Bricolage Grotesque", sans-serif;
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    margin-bottom: 12px;
+  }
+  .perm-desc { color: var(--text-dim); font-size: 15px; line-height: 1.5; margin-bottom: 28px; }
+  .perm-features { margin-bottom: 28px; }
+  .perm-feat {
+    display: flex; gap: 14px;
+    align-items: flex-start;
+    margin-bottom: 16px;
+  }
+  .perm-feat-icon {
+    width: 32px; height: 32px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: grid; place-items: center;
+    flex-shrink: 0;
+    color: var(--accent);
+  }
+  .perm-feat-icon svg { width: 16px; height: 16px; }
+  .perm-feat-title { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
+  .perm-feat-desc { font-size: 13px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- Onboarding / permission screen -->
+  <div class="permission-screen" id="permScreen">
+    <div class="perm-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12h18M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M5 12v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+        <circle cx="7.5" cy="15.5" r="1.5"/>
+        <circle cx="16.5" cy="15.5" r="1.5"/>
+      </svg>
+    </div>
+    <div class="perm-title">ParkPal<br><span style="color:var(--accent)">永远找得到车。</span></div>
+    <div class="perm-desc">自动记录你的停车点，回来时一键导航。完全私密：所有数据只存在你的手机里。</div>
+
+    <div class="perm-features">
+      <div class="perm-feat">
+        <div class="perm-feat-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        </div>
+        <div>
+          <div class="perm-feat-title">自动检测停车</div>
+          <div class="perm-feat-desc">系统会感知你开车与停车的状态，无需手动操作</div>
+        </div>
+      </div>
+      <div class="perm-feat">
+        <div class="perm-feat-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        </div>
+        <div>
+          <div class="perm-feat-title">拍照记忆</div>
+          <div class="perm-feat-desc">停车后随手拍一张:楼层、柱号、周围地标</div>
+        </div>
+      </div>
+      <div class="perm-feat">
+        <div class="perm-feat-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </div>
+        <div>
+          <div class="perm-feat-title">智能提醒</div>
+          <div class="perm-feat-desc">你走回来时,自动提醒"车在这边"</div>
+        </div>
+      </div>
+    </div>
+
+    <button class="find-cta" id="grantBtn" style="margin-bottom:8px">
+      允许访问位置
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    </button>
+    <button class="btn btn-ghost" id="demoBtn" style="margin-bottom:8px">使用演示模式</button>
+    <div style="text-align:center;font-size:11px;color:var(--text-mute);margin-top:8px;">位置仅用于此 App 内,不会上传到任何服务器</div>
+  </div>
+
+  <!-- Top status -->
+  <div class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h18M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M5 12v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+          </svg>
+        </div>
+        ParkPal
+      </div>
+      <div class="status-badge state-idle" id="statusBadge">
+        <span class="status-dot"></span>
+        <span id="statusText">IDLE</span>
+      </div>
+    </div>
+    <div class="headline" id="headline">还没记录</div>
+    <div class="subhead" id="subhead">开车后会自动开始记录</div>
+  </div>
+
+  <!-- Map area -->
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div class="map-overlay-top">
+      <div class="map-chip" id="speedChip"><span>速度</span><strong id="speedVal">0</strong>km/h</div>
+      <div class="map-chip accent hidden" id="distChip"><span>距车</span><strong id="distVal">--</strong></div>
+    </div>
+    <button class="recenter-fab" id="recenterBtn" aria-label="重新定位">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Bottom sheet -->
+  <div class="sheet" id="sheet">
+    <!-- Content injected by JS based on state -->
+  </div>
+
+  <!-- Bottom nav -->
+  <div class="navbar">
+    <button class="nav-item active" data-tab="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9 9 9M5 10v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V10"/></svg>
+      主页
+    </button>
+    <button class="nav-item" data-tab="history">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+      历史
+    </button>
+    <button class="nav-item" data-tab="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      设置
+    </button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+  <span id="toastMsg">通知</span>
+</div>
+
+<!-- Photo input (hidden) -->
+<input type="file" accept="image/*" capture="environment" id="photoInput" style="display:none">
+
+<!-- Modal: History -->
+<div class="modal-backdrop" id="historyModal">
+  <div class="modal">
+    <div class="close-row">
+      <h2 class="modal-title">停车历史</h2>
+      <button class="close-btn" data-close>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18L18 6"/></svg>
+      </button>
+    </div>
+    <div class="modal-sub">所有记录都保存在你的手机本地</div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+</div>
+
+<!-- Modal: Settings -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal">
+    <div class="close-row">
+      <h2 class="modal-title">设置</h2>
+      <button class="close-btn" data-close>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18L18 6"/></svg>
+      </button>
+    </div>
+    <div class="modal-sub">微调自动检测的灵敏度</div>
+
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">驾驶速度阈值</div>
+        <div class="setting-desc">超过此速度算作开车</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <input type="range" id="speedThresh" min="5" max="40" step="1">
+        <span class="setting-val"><span id="speedThreshVal">15</span> km/h</span>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">停车确认时间</div>
+        <div class="setting-desc">停止多久后确认已停车</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <input type="range" id="parkDelay" min="20" max="180" step="10">
+        <span class="setting-val"><span id="parkDelayVal">60</span> 秒</span>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">自动提醒</div>
+        <div class="setting-desc">走回车附近时推送通知</div>
+      </div>
+      <div class="toggle on" id="notifyToggle"></div>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">演示模式</div>
+        <div class="setting-desc">显示模拟控制按钮(用于测试)</div>
+      </div>
+      <div class="toggle" id="demoToggle"></div>
+    </div>
+
+    <div class="setting-row" style="border:none;padding-top:20px;">
+      <button class="btn btn-danger" id="clearBtn" style="width:100%;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        清除所有记录
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Photo capture after parking -->
+<div class="modal-backdrop" id="photoModal">
+  <div class="modal">
+    <div class="close-row">
+      <h2 class="modal-title">记录停车点</h2>
+      <button class="close-btn" data-close>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18L18 6"/></svg>
+      </button>
+    </div>
+    <div class="modal-sub">拍一张照片帮你记忆这个位置</div>
+
+    <div class="photo-preview" id="photoPreview">
+      <div style="text-align:center;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <div class="photo-preview-label">点击拍照</div>
+      </div>
+    </div>
+
+    <textarea id="photoNote" rows="2" placeholder="可选备注:楼层、柱号、地标..."></textarea>
+
+    <button class="find-cta" id="savePhotoBtn">
+      保存
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+    </button>
+    <button class="btn btn-ghost" id="skipPhotoBtn" style="width:100%;">跳过</button>
+  </div>
+</div>
+
+<!-- Modal: View past park detail -->
+<div class="modal-backdrop" id="detailModal">
+  <div class="modal">
+    <div class="close-row">
+      <h2 class="modal-title">停车详情</h2>
+      <button class="close-btn" data-close>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18L18 6"/></svg>
+      </button>
+    </div>
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// ParkPal — Auto Car Locator PWA
+// ============================================================================
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+// ---- State ----
+const State = {
+  IDLE: 'idle',
+  DRIVING: 'driving',
+  PARKED: 'parked',
+  SEARCHING: 'search'
+};
+
+const Store = {
+  // settings
+  speedThresh: 15,      // km/h
+  parkDelay: 60,        // seconds of stillness to confirm park
+  drivingConfirmTime: 12, // seconds of movement to confirm driving
+  notifyEnabled: true,
+  demoMode: false,
+  // runtime
+  state: State.IDLE,
+  currentSpeed: 0,
+  position: null,       // {lat, lng, accuracy}
+  parkedCar: null,      // {lat, lng, address, ts, photo, note}
+  history: [],
+  movementStartTs: null,
+  stillnessStartTs: null,
+  awayFromCar: false,
+  hasNotifiedReturn: false,
+
+  load() {
+    try {
+      const raw = localStorage.getItem('parkpal_v1');
+      if (raw) {
+        const d = JSON.parse(raw);
+        this.speedThresh = d.speedThresh ?? this.speedThresh;
+        this.parkDelay = d.parkDelay ?? this.parkDelay;
+        this.notifyEnabled = d.notifyEnabled ?? this.notifyEnabled;
+        this.demoMode = d.demoMode ?? this.demoMode;
+        this.parkedCar = d.parkedCar ?? null;
+        this.history = d.history ?? [];
+        this.state = d.parkedCar ? State.PARKED : State.IDLE;
+      }
+    } catch (e) { console.warn('load failed', e); }
+  },
+  save() {
+    try {
+      localStorage.setItem('parkpal_v1', JSON.stringify({
+        speedThresh: this.speedThresh,
+        parkDelay: this.parkDelay,
+        notifyEnabled: this.notifyEnabled,
+        demoMode: this.demoMode,
+        parkedCar: this.parkedCar,
+        history: this.history.slice(0, 50)
+      }));
+    } catch (e) { console.warn('save failed', e); }
+  }
+};
+
+// ---- Geo helpers ----
+const KL = { lat: 3.139, lng: 101.6869 }; // Kuala Lumpur default
+
+function haversine(a, b) {
+  // returns meters
+  const R = 6371000;
+  const toRad = (d) => d * Math.PI / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
+  const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function fmtDist(m) {
+  if (m == null || isNaN(m)) return '--';
+  if (m < 1000) return Math.round(m) + ' m';
+  return (m/1000).toFixed(1) + ' km';
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2,'0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtAgo(ts) {
+  const diff = (Date.now() - ts) / 1000;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff/60) + ' 分钟前';
+  if (diff < 86400) return Math.floor(diff/3600) + ' 小时前';
+  return Math.floor(diff/86400) + ' 天前';
+}
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ---- Map ----
+let map, meMarker, carMarker, accuracyCircle;
+
+function initMap() {
+  map = L.map('map', {
+    center: [KL.lat, KL.lng],
+    zoom: 16,
+    zoomControl: false,
+    attributionControl: false,
+  });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    crossOrigin: true,
+  }).addTo(map);
+}
+
+function meIcon() {
+  return L.divIcon({
+    className: '',
+    html: '<div class="me-marker"></div>',
+    iconSize: [18, 18],
+  });
+}
+
+function carIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div class="car-marker">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12h18M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M5 12v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+        <circle cx="7.5" cy="15.5" r="1.5"/><circle cx="16.5" cy="15.5" r="1.5"/>
+      </svg>
+    </div>`,
+    iconSize: [44, 44],
+  });
+}
+
+function updateMapMarkers() {
+  if (!map) return;
+  // Me
+  if (Store.position) {
+    const ll = [Store.position.lat, Store.position.lng];
+    if (!meMarker) {
+      meMarker = L.marker(ll, { icon: meIcon() }).addTo(map);
+    } else {
+      meMarker.setLatLng(ll);
+    }
+    if (Store.position.accuracy) {
+      if (!accuracyCircle) {
+        accuracyCircle = L.circle(ll, {
+          radius: Store.position.accuracy,
+          color: '#60A5FA',
+          fillColor: '#60A5FA',
+          fillOpacity: 0.06,
+          opacity: 0.3,
+          weight: 1,
+        }).addTo(map);
+      } else {
+        accuracyCircle.setLatLng(ll);
+        accuracyCircle.setRadius(Store.position.accuracy);
+      }
+    }
+  }
+  // Car
+  if (Store.parkedCar) {
+    const ll = [Store.parkedCar.lat, Store.parkedCar.lng];
+    if (!carMarker) {
+      carMarker = L.marker(ll, { icon: carIcon() }).addTo(map);
+    } else {
+      carMarker.setLatLng(ll);
+    }
+  } else if (carMarker) {
+    map.removeLayer(carMarker);
+    carMarker = null;
+  }
+}
+
+function recenter() {
+  if (!map) return;
+  if (Store.parkedCar && Store.position) {
+    const bounds = L.latLngBounds([Store.position.lat, Store.position.lng], [Store.parkedCar.lat, Store.parkedCar.lng]);
+    map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
+  } else if (Store.position) {
+    map.setView([Store.position.lat, Store.position.lng], 17);
+  } else if (Store.parkedCar) {
+    map.setView([Store.parkedCar.lat, Store.parkedCar.lng], 17);
+  }
+}
+
+// ---- Reverse geocoding (best-effort, may fail without network) ----
+async function reverseGeocode(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&accept-language=zh,en`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j.display_name || null;
+  } catch (e) { return null; }
+}
+
+// ---- Speed tracking & state machine ----
+let posHistory = []; // for speed smoothing
+let lastTickTs = 0;
+
+function ingestPosition(pos) {
+  const now = Date.now();
+  const newPos = {
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
+    accuracy: pos.coords.accuracy,
+    ts: pos.timestamp || now,
+  };
+
+  // Compute speed: prefer device speed (m/s), fallback to derivation
+  let speed = pos.coords.speed; // m/s, may be null
+  if (speed == null || isNaN(speed) || speed < 0) {
+    if (Store.position) {
+      const dist = haversine(Store.position, newPos);
+      const dt = (newPos.ts - (Store.position.ts || now)) / 1000;
+      if (dt > 0 && dt < 30) {
+        speed = dist / dt;
+      } else { speed = 0; }
+    } else { speed = 0; }
+  }
+  Store.currentSpeed = speed * 3.6; // -> km/h
+  Store.position = newPos;
+  posHistory.push({ ...newPos, speed: Store.currentSpeed });
+  if (posHistory.length > 30) posHistory.shift();
+
+  updateMapMarkers();
+  tickStateMachine();
+  render();
+}
+
+function tickStateMachine() {
+  const now = Date.now();
+  const speed = Store.currentSpeed;
+  const driving = speed >= Store.speedThresh;
+  const still = speed < 2;
+
+  // --- IDLE -> DRIVING ---
+  if (Store.state === State.IDLE || Store.state === State.SEARCHING) {
+    if (driving) {
+      if (!Store.movementStartTs) Store.movementStartTs = now;
+      else if (now - Store.movementStartTs > Store.drivingConfirmTime * 1000) {
+        // confirm driving — if a parked car exists, archive it
+        if (Store.parkedCar) {
+          // user has driven off after parking, archive previous
+          archiveCar();
+        }
+        Store.state = State.DRIVING;
+        Store.parkedCar = null;
+        Store.hasNotifiedReturn = false;
+        Store.stillnessStartTs = null;
+        toast('开始记录行程', 'driving');
+      }
+    } else {
+      Store.movementStartTs = null;
+    }
+  }
+
+  // --- DRIVING -> PARKED ---
+  if (Store.state === State.DRIVING) {
+    if (still) {
+      if (!Store.stillnessStartTs) Store.stillnessStartTs = now;
+      else if (now - Store.stillnessStartTs > Store.parkDelay * 1000) {
+        // confirm parked
+        Store.parkedCar = {
+          lat: Store.position.lat,
+          lng: Store.position.lng,
+          ts: now,
+          address: null,
+          photo: null,
+          note: '',
+        };
+        // fetch address async
+        reverseGeocode(Store.position.lat, Store.position.lng).then((addr) => {
+          if (Store.parkedCar) {
+            Store.parkedCar.address = addr;
+            Store.save();
+            render();
+          }
+        });
+        Store.state = State.PARKED;
+        Store.stillnessStartTs = null;
+        Store.movementStartTs = null;
+        Store.awayFromCar = false;
+        Store.save();
+        toast('已记录停车位置 · 建议拍照', 'parked');
+        // Prompt for photo after a brief delay
+        setTimeout(() => openPhotoModal(true), 600);
+        notify('已记录停车位置', '点击 ParkPal 拍照记忆周围环境');
+      }
+    } else {
+      Store.stillnessStartTs = null;
+    }
+  }
+
+  // --- PARKED -> SEARCHING ---
+  if (Store.state === State.PARKED && Store.parkedCar && Store.position) {
+    const d = haversine(Store.position, Store.parkedCar);
+    if (d > 80 && !Store.awayFromCar) {
+      Store.awayFromCar = true;
+    }
+    if (Store.awayFromCar && d < 60 && !Store.hasNotifiedReturn && Store.notifyEnabled) {
+      Store.hasNotifiedReturn = true;
+      Store.state = State.SEARCHING;
+      const msg = `你的车就在附近 · ${fmtDist(d)}`;
+      toast(msg, 'search');
+      notify('你的车在附近', `距离约 ${fmtDist(d)},点击查看`);
+      Store.save();
+    }
+  }
+
+  Store.save();
+}
+
+function archiveCar() {
+  if (!Store.parkedCar) return;
+  const entry = { ...Store.parkedCar, leftAt: Date.now() };
+  Store.history.unshift(entry);
+  Store.history = Store.history.slice(0, 50);
+}
+
+// ---- Notifications ----
+async function ensureNotificationPermission() {
+  if (!('Notification' in window)) return false;
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') return false;
+  const p = await Notification.requestPermission();
+  return p === 'granted';
+}
+
+function notify(title, body) {
+  if (!Store.notifyEnabled) return;
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  try {
+    new Notification(title, {
+      body,
+      icon: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#FF7F3F"/><path d="M14 36h36M18 36V26a4 4 0 0 1 4-4h20a4 4 0 0 1 4 4v10M18 36v8a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-8" stroke="#0B0E14" stroke-width="3" stroke-linecap="round" fill="none"/></svg>`),
+    });
+  } catch (e) { console.warn('notify failed', e); }
+}
+
+// ---- Toast ----
+let toastTimer = null;
+function toast(msg, _kind) {
+  $('#toastMsg').textContent = msg;
+  $('#toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3500);
+}
+
+// ---- Geolocation ----
+let watchId = null;
+function startWatching() {
+  if (!navigator.geolocation) {
+    toast('此设备不支持定位');
+    return;
+  }
+  if (watchId != null) return;
+  watchId = navigator.geolocation.watchPosition(ingestPosition, (err) => {
+    console.warn('geo error', err);
+    if (err.code === 1) toast('定位权限被拒绝');
+  }, {
+    enableHighAccuracy: true,
+    maximumAge: 2000,
+    timeout: 15000,
+  });
+}
+
+function stopWatching() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+}
+
+// ---- Render ----
+function render() {
+  renderTopbar();
+  renderSheet();
+}
+
+function renderTopbar() {
+  const badge = $('#statusBadge');
+  badge.className = 'status-badge state-' + Store.state;
+  const label = {
+    [State.IDLE]: 'IDLE',
+    [State.DRIVING]: 'DRIVING',
+    [State.PARKED]: 'PARKED',
+    [State.SEARCHING]: 'NEARBY',
+  }[Store.state];
+  $('#statusText').textContent = label;
+
+  const headlines = {
+    [State.IDLE]: ['还没记录', '开车后会自动开始记录'],
+    [State.DRIVING]: [`行驶中 <span class="speed-readout">${Store.currentSpeed.toFixed(0)}</span> km/h`, '停下后将自动保存停车位置'],
+    [State.PARKED]: ['车停在这里', Store.parkedCar?.address ? Store.parkedCar.address.split(',').slice(0, 2).join(',') : '正在获取地址...'],
+    [State.SEARCHING]: ['车就在附近', '跟随地图上的标记走过去'],
+  };
+  const [h, s] = headlines[Store.state];
+  $('#headline').innerHTML = h;
+  $('#subhead').textContent = s;
+
+  $('#speedVal').textContent = Store.currentSpeed.toFixed(0);
+
+  // Distance chip
+  if (Store.parkedCar && Store.position && Store.state !== State.DRIVING) {
+    const d = haversine(Store.position, Store.parkedCar);
+    $('#distVal').textContent = fmtDist(d);
+    $('#distChip').classList.remove('hidden');
+  } else {
+    $('#distChip').classList.add('hidden');
+  }
+}
+
+function renderSheet() {
+  const sheet = $('#sheet');
+  let html = '<div class="sheet-handle"></div>';
+
+  // Demo controls
+  if (Store.demoMode) {
+    html += `
+      <div class="sim-panel">
+        <div class="sim-label">演示控制 · 模拟设备状态</div>
+        <div class="sim-row">
+          <button class="sim-btn" data-sim="drive">▶ 模拟开车</button>
+          <button class="sim-btn" data-sim="park">■ 模拟停车</button>
+          <button class="sim-btn" data-sim="walk">🚶 模拟离开</button>
+          <button class="sim-btn" data-sim="return">↩ 模拟返回</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (Store.state === State.IDLE) {
+    html += `
+      <h3 class="sheet-title">等待出发</h3>
+      <div class="sheet-sub">把手机带在身上,开车上路即可。系统会在你停车后自动记录。</div>
+      ${Store.history.length > 0 ? renderRecentHistory() : ''}
+    `;
+  } else if (Store.state === State.DRIVING) {
+    html += `
+      <h3 class="sheet-title">正在记录行程</h3>
+      <div class="sheet-sub">速度 <span class="speed-readout">${Store.currentSpeed.toFixed(0)} km/h</span> · 停下后自动保存</div>
+    `;
+  } else if (Store.state === State.PARKED || Store.state === State.SEARCHING) {
+    const car = Store.parkedCar;
+    if (car) {
+      const photoStyle = car.photo ? `background-image:url(${car.photo})` : '';
+      html += `
+        <h3 class="sheet-title">${Store.state === State.SEARCHING ? '车就在附近' : '车停在这里'}</h3>
+        <div class="sheet-sub">${fmtAgo(car.ts)} · ${fmtTime(car.ts)}</div>
+
+        <div class="park-card">
+          <div class="park-thumb" style="${photoStyle}">
+            ${!car.photo ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>' : ''}
+          </div>
+          <div class="park-info">
+            <div class="park-info-row">
+              <span class="park-time">${fmtTime(car.ts)}</span>
+              <span class="park-ago">${fmtAgo(car.ts)}</span>
+            </div>
+            <div class="park-addr">${car.address || '正在获取地址...'}</div>
+            ${car.note ? `<div class="park-distance">📝 ${car.note}</div>` : ''}
+          </div>
+        </div>
+
+        <button class="find-cta" data-action="navigate">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+          导航到车
+        </button>
+        <div class="btn-row">
+          <button class="btn" data-action="photo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            ${car.photo ? '换照片' : '拍照'}
+          </button>
+          <button class="btn" data-action="release">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            清除记录
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  sheet.innerHTML = html;
+}
+
+function renderRecentHistory() {
+  if (!Store.history.length) return '';
+  const recent = Store.history.slice(0, 1);
+  let html = '<div style="font-size:12px;color:var(--text-mute);text-transform:uppercase;letter-spacing:0.08em;margin:18px 0 8px;font-family:JetBrains Mono,monospace;">上次停车</div>';
+  for (const car of recent) {
+    const photoStyle = car.photo ? `background-image:url(${car.photo})` : '';
+    html += `
+      <div class="park-card" data-history-id="${car.ts}" style="cursor:pointer;">
+        <div class="park-thumb" style="${photoStyle}">
+          ${!car.photo ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h18M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M5 12v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>' : ''}
+        </div>
+        <div class="park-info">
+          <div class="park-info-row">
+            <span class="park-time">${fmtDate(car.ts)}</span>
+          </div>
+          <div class="park-addr">${car.address || '位置坐标: ' + car.lat.toFixed(5) + ', ' + car.lng.toFixed(5)}</div>
+        </div>
+      </div>
+    `;
+  }
+  return html;
+}
+
+function renderHistoryModal() {
+  const list = $('#historyList');
+  const items = [];
+  if (Store.parkedCar) items.push({ ...Store.parkedCar, active: true });
+  items.push(...Store.history);
+
+  if (items.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <div>还没有停车记录</div>
+        <div style="font-size:12px;margin-top:4px;">开车后会自动记录</div>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = items.map(car => {
+    const photoStyle = car.photo ? `background-image:url(${car.photo})` : '';
+    return `
+      <div class="history-item" data-history-id="${car.ts}">
+        <div class="history-thumb" style="${photoStyle}">
+          ${!car.photo ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h18M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/></svg>' : ''}
+        </div>
+        <div class="history-info">
+          <div class="history-time">${fmtDate(car.ts)} ${car.active ? '· 当前' : ''}</div>
+          <div class="history-addr">${car.address || car.lat.toFixed(5) + ', ' + car.lng.toFixed(5)}</div>
+          ${car.note ? `<div class="history-note">📝 ${car.note}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ---- Modal helpers ----
+function openModal(id) {
+  $('#' + id).classList.add('show');
+}
+function closeModal(id) {
+  $('#' + id).classList.remove('show');
+}
+
+function openPhotoModal(autoTriggered) {
+  $('#photoPreview').style.backgroundImage = Store.parkedCar?.photo ? `url(${Store.parkedCar.photo})` : '';
+  $('#photoNote').value = Store.parkedCar?.note || '';
+  openModal('photoModal');
+  // If auto-triggered (after parking), we don't auto-open camera; user taps the preview
+}
+
+let pendingPhoto = null;
+function bindPhotoFlow() {
+  $('#photoPreview').addEventListener('click', () => $('#photoInput').click());
+  $('#photoInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingPhoto = reader.result;
+      $('#photoPreview').style.backgroundImage = `url(${pendingPhoto})`;
+      $('#photoPreview').innerHTML = '';
+    };
+    reader.readAsDataURL(file);
+  });
+  $('#savePhotoBtn').addEventListener('click', () => {
+    if (Store.parkedCar) {
+      if (pendingPhoto) Store.parkedCar.photo = pendingPhoto;
+      Store.parkedCar.note = $('#photoNote').value;
+      Store.save();
+      render();
+    }
+    pendingPhoto = null;
+    closeModal('photoModal');
+    toast('已保存');
+  });
+  $('#skipPhotoBtn').addEventListener('click', () => {
+    pendingPhoto = null;
+    closeModal('photoModal');
+  });
+}
+
+function openDetail(ts) {
+  let car = Store.history.find(h => h.ts === ts);
+  if (!car && Store.parkedCar?.ts === ts) car = Store.parkedCar;
+  if (!car) return;
+  const photoHtml = car.photo
+    ? `<div style="width:100%;aspect-ratio:4/3;border-radius:14px;background:url(${car.photo}) center/cover;margin-bottom:14px;"></div>`
+    : '';
+  $('#detailContent').innerHTML = `
+    ${photoHtml}
+    <div style="background:var(--bg-2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;">
+      <div style="font-family:JetBrains Mono,monospace;color:var(--accent);font-size:13px;margin-bottom:6px;">${fmtDate(car.ts)}</div>
+      <div style="font-size:14px;line-height:1.5;">${car.address || car.lat.toFixed(5) + ', ' + car.lng.toFixed(5)}</div>
+      ${car.note ? `<div style="font-size:13px;color:var(--text-dim);margin-top:8px;">📝 ${car.note}</div>` : ''}
+    </div>
+    <button class="find-cta" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${car.lat},${car.lng}','_blank')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+      在地图中打开
+    </button>
+  `;
+  closeModal('historyModal');
+  openModal('detailModal');
+}
+
+// ---- Simulation ----
+function simulate(action) {
+  const center = Store.position || KL;
+  if (action === 'drive') {
+    // simulate moving
+    Store.state = State.DRIVING;
+    Store.currentSpeed = 35;
+    Store.position = { lat: center.lat + 0.001, lng: center.lng + 0.001, accuracy: 8, ts: Date.now() };
+    toast('演示:开始行驶 35 km/h', 'driving');
+  } else if (action === 'park') {
+    Store.state = State.PARKED;
+    Store.currentSpeed = 0;
+    Store.position = { lat: center.lat + 0.002, lng: center.lng + 0.001, accuracy: 8, ts: Date.now() };
+    Store.parkedCar = {
+      lat: Store.position.lat,
+      lng: Store.position.lng,
+      ts: Date.now(),
+      address: '演示地址 · Jalan Bukit Bintang, Kuala Lumpur',
+      photo: null,
+      note: '',
+    };
+    Store.awayFromCar = false;
+    Store.hasNotifiedReturn = false;
+    toast('演示:已自动记录停车位置', 'parked');
+    setTimeout(() => openPhotoModal(true), 400);
+  } else if (action === 'walk') {
+    if (!Store.parkedCar) return toast('请先模拟停车');
+    Store.currentSpeed = 4;
+    Store.position = { lat: Store.parkedCar.lat + 0.002, lng: Store.parkedCar.lng + 0.0015, accuracy: 8, ts: Date.now() };
+    Store.awayFromCar = true;
+    toast('演示:走离车 ' + fmtDist(haversine(Store.position, Store.parkedCar)));
+  } else if (action === 'return') {
+    if (!Store.parkedCar) return toast('请先模拟停车');
+    Store.currentSpeed = 4;
+    Store.position = { lat: Store.parkedCar.lat + 0.0003, lng: Store.parkedCar.lng + 0.0002, accuracy: 8, ts: Date.now() };
+    Store.state = State.SEARCHING;
+    if (!Store.hasNotifiedReturn) {
+      Store.hasNotifiedReturn = true;
+      const d = haversine(Store.position, Store.parkedCar);
+      notify('你的车在附近', `距离约 ${fmtDist(d)}`);
+      toast(`你的车就在附近 · ${fmtDist(d)}`, 'search');
+    }
+  }
+  updateMapMarkers();
+  Store.save();
+  render();
+  recenter();
+}
+
+// ---- Bind UI ----
+function bindUI() {
+  // Permission gate
+  $('#grantBtn').addEventListener('click', async () => {
+    try {
+      const ok = await new Promise((res) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => { ingestPosition(pos); res(true); },
+          (err) => { console.warn(err); res(false); },
+          { enableHighAccuracy: true, timeout: 12000 }
+        );
+      });
+      if (ok) {
+        await ensureNotificationPermission();
+        $('#permScreen').style.display = 'none';
+        startWatching();
+        recenter();
+      } else {
+        toast('未获得位置权限,请使用演示模式');
+      }
+    } catch (e) {
+      toast('启动失败');
+    }
+  });
+
+  $('#demoBtn').addEventListener('click', () => {
+    Store.demoMode = true;
+    Store.save();
+    Store.position = { lat: KL.lat, lng: KL.lng, accuracy: 20, ts: Date.now() };
+    $('#permScreen').style.display = 'none';
+    updateMapMarkers();
+    recenter();
+    render();
+    toast('已进入演示模式 · 用底部按钮模拟状态');
+  });
+
+  $('#recenterBtn').addEventListener('click', recenter);
+
+  // Bottom nav
+  $$('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('.nav-item').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      if (tab === 'history') { renderHistoryModal(); openModal('historyModal'); }
+      else if (tab === 'settings') openModal('settingsModal');
+    });
+  });
+
+  // Modals close
+  $$('[data-close]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      btn.closest('.modal-backdrop').classList.remove('show');
+      // reset nav active to home
+      $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === 'home'));
+    });
+  });
+  $$('.modal-backdrop').forEach(m => {
+    m.addEventListener('click', (e) => {
+      if (e.target === m) {
+        m.classList.remove('show');
+        $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === 'home'));
+      }
+    });
+  });
+
+  // Sheet action delegation
+  $('#sheet').addEventListener('click', (e) => {
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    const histId = e.target.closest('[data-history-id]')?.dataset.historyId;
+    const sim = e.target.closest('[data-sim]')?.dataset.sim;
+    if (action === 'navigate') {
+      if (Store.parkedCar) {
+        window.open(`https://www.google.com/maps/dir/?api=1&destination=${Store.parkedCar.lat},${Store.parkedCar.lng}&travelmode=walking`, '_blank');
+      }
+    } else if (action === 'photo') {
+      openPhotoModal(false);
+    } else if (action === 'release') {
+      if (confirm('确定清除当前停车记录?')) {
+        archiveCar();
+        Store.parkedCar = null;
+        Store.state = State.IDLE;
+        Store.save();
+        render();
+        updateMapMarkers();
+        toast('已清除');
+      }
+    }
+    if (histId) openDetail(Number(histId));
+    if (sim) simulate(sim);
+  });
+
+  // Settings
+  $('#speedThresh').value = Store.speedThresh;
+  $('#speedThreshVal').textContent = Store.speedThresh;
+  $('#speedThresh').addEventListener('input', (e) => {
+    Store.speedThresh = Number(e.target.value);
+    $('#speedThreshVal').textContent = Store.speedThresh;
+    Store.save();
+  });
+  $('#parkDelay').value = Store.parkDelay;
+  $('#parkDelayVal').textContent = Store.parkDelay;
+  $('#parkDelay').addEventListener('input', (e) => {
+    Store.parkDelay = Number(e.target.value);
+    $('#parkDelayVal').textContent = Store.parkDelay;
+    Store.save();
+  });
+  $('#notifyToggle').addEventListener('click', () => {
+    Store.notifyEnabled = !Store.notifyEnabled;
+    $('#notifyToggle').classList.toggle('on', Store.notifyEnabled);
+    if (Store.notifyEnabled) ensureNotificationPermission();
+    Store.save();
+  });
+  $('#notifyToggle').classList.toggle('on', Store.notifyEnabled);
+  $('#demoToggle').addEventListener('click', () => {
+    Store.demoMode = !Store.demoMode;
+    $('#demoToggle').classList.toggle('on', Store.demoMode);
+    Store.save();
+    render();
+  });
+  $('#demoToggle').classList.toggle('on', Store.demoMode);
+  $('#clearBtn').addEventListener('click', () => {
+    if (confirm('确定清除所有数据?此操作不可恢复。')) {
+      Store.history = [];
+      Store.parkedCar = null;
+      Store.state = State.IDLE;
+      Store.save();
+      render();
+      updateMapMarkers();
+      closeModal('settingsModal');
+      $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === 'home'));
+      toast('已清除所有数据');
+    }
+  });
+
+  bindPhotoFlow();
+}
+
+// ---- Boot ----
+function boot() {
+  Store.load();
+  initMap();
+  bindUI();
+  render();
+  updateMapMarkers();
+
+  // If we already have a parkedCar, skip permission screen on subsequent loads
+  if (Store.parkedCar || Store.demoMode) {
+    $('#permScreen').style.display = 'none';
+    if (Store.demoMode && !Store.position) {
+      Store.position = { lat: KL.lat, lng: KL.lng, accuracy: 20, ts: Date.now() };
+      updateMapMarkers();
+    }
+    if (!Store.demoMode) startWatching();
+    recenter();
+  }
+
+  // Periodic re-render for "X minutes ago"
+  setInterval(() => { if (Store.state === State.PARKED || Store.state === State.SEARCHING) render(); }, 30000);
+}
+
+window.addEventListener('load', boot);
+</script>
+</body>
+</html>
